@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EchoDungeon AI — Adaptive Tactical Roguelike</title>
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Top Navigation / Run Bar -->
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <h1>EchoDungeon <span class="accent">AI</span></h1>
+          <span class="subtitle">Adaptive Tactical Roguelike</span>
+        </div>
+
+        <div class="run-badges">
+          <div class="badge"><span class="k">FLOOR</span> <strong id="hud-floor">1 / 4</strong></div>
+          <div class="badge"><span class="k">TURN</span> <strong id="hud-turn">0</strong></div>
+          <div class="badge"><span class="k">SCORE</span> <strong id="hud-score">0</strong></div>
+          <div class="badge"><span class="k">KILLS</span> <strong id="hud-kills">0</strong></div>
+        </div>
+
+        <div class="topbar-controls">
+          <label class="seed-box" title="Deterministic dungeon seed">
+            <span>SEED</span>
+            <input id="seed-input" type="text" value="ECHO-2027" maxlength="20" />
+          </label>
+          <button id="btn-new-run" class="btn btn-primary" title="Start a new run (R)">New Run</button>
+          <button id="btn-audio" class="btn" title="Toggle Web Audio Synth SFX">SFX: OFF</button>
+          <button id="btn-llm" class="btn" title="Optional Browser-Only BYOK OpenAI / Gemini DM">AI DM: Local</button>
+        </div>
+      </header>
+
+      <!-- Main Workspace -->
+      <main class="workspace">
+        <!-- Game Viewport + Tactical Action Bar -->
+        <section class="viewport-column">
+          <div class="canvas-frame">
+            <canvas id="game-canvas" aria-label="EchoDungeon tactical grid"></canvas>
+            <div id="canvas-hint" class="canvas-hint">
+              WASD / Arrows or Click to Move &amp; Attack • [1] Slash • [2] Dash • [3] Pulse • [Space] Wait • [E] Descend
+            </div>
+
+            <!-- Victory / Game Over Overlay -->
+            <div id="end-overlay" class="end-overlay hidden">
+              <div class="end-card">
+                <div id="end-badge" class="end-badge">RUN COMPLETE</div>
+                <h2 id="end-title">EchoDungeon</h2>
+                <p id="end-summary" class="end-summary"></p>
+                <div id="end-stats" class="end-stats"></div>
+                <div class="end-actions">
+                  <button id="btn-play-again" class="btn btn-primary">Play New Seed</button>
+                  <button id="btn-replay-seed" class="btn">Retry Same Seed</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Tactical Bar -->
+          <div class="tactical-bar">
+            <div class="hero-vitals">
+              <div class="vital-row">
+                <span class="vital-label">HP</span>
+                <div class="bar-track">
+                  <div id="bar-hp" class="bar-fill hp" style="width: 100%"></div>
+                </div>
+                <span id="txt-hp" class="vital-val">85/85</span>
+              </div>
+              <div class="vital-row">
+                <span class="vital-label">EN</span>
+                <div class="bar-track">
+                  <div id="bar-en" class="bar-fill en" style="width: 100%"></div>
+                </div>
+                <span id="txt-en" class="vital-val">10/10</span>
+              </div>
+              <div class="hero-meta">
+                <span>LVL <strong id="txt-lvl">1</strong></span>
+                <span>ATK <strong id="txt-atk">11</strong></span>
+                <span>DEF <strong id="txt-def">2</strong></span>
+                <span id="txt-xp">XP 0/65</span>
+              </div>
+            </div>
+
+            <div class="abilities-rack">
+              <button id="ab-slash" class="ability-btn" data-ability="slash">
+                <span class="ab-key">1</span>
+                <span class="ab-name">Arc Slash</span>
+                <span class="ab-cost">2 EN</span>
+                <span id="cd-slash" class="ab-cd hidden">0</span>
+              </button>
+              <button id="ab-dash" class="ability-btn" data-ability="dash">
+                <span class="ab-key">2</span>
+                <span class="ab-name">Phase Dash</span>
+                <span class="ab-cost">3 EN</span>
+                <span id="cd-dash" class="ab-cd hidden">0</span>
+              </button>
+              <button id="ab-pulse" class="ability-btn" data-ability="pulse">
+                <span class="ab-key">3</span>
+                <span class="ab-name">Chrono Pulse</span>
+                <span class="ab-cost">4 EN</span>
+                <span id="cd-pulse" class="ab-cd hidden">0</span>
+              </button>
+              <button id="btn-wait" class="ability-btn utility" title="Wait 1 turn (+1 Energy)">
+                <span class="ab-key">SPC</span>
+                <span class="ab-name">Wait</span>
+                <span class="ab-cost">+1 EN</span>
+              </button>
+              <button id="btn-descend" class="ability-btn utility descend hidden" title="Descend to next floor (E)">
+                <span class="ab-key">E</span>
+                <span class="ab-name">Descend</span>
+                <span class="ab-cost">NEXT</span>
+              </button>
+            </div>
+
+            <div class="relics-strip" id="relics-strip" title="Equipped Relics">
+              <span class="relic-empty">No relics yet</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Sidebar: Mini-Map + AI Director Telemetry + Combat/Narration Log -->
+        <aside class="sidebar">
+          <!-- Mini-map -->
+          <div class="panel minimap-panel">
+            <div class="panel-header">
+              <span>SECTOR RADAR</span>
+              <span class="legend">
+                <i class="dot hero"></i>Hero
+                <i class="dot enemy"></i>Foe
+                <i class="dot shrine"></i>Shrine
+                <i class="dot stairs"></i>Stairs
+              </span>
+            </div>
+            <canvas id="minimap-canvas" width="288" height="192"></canvas>
+          </div>
+
+          <!-- Live AI Director Telemetry Panel -->
+          <div class="panel director-panel">
+            <div class="panel-header">
+              <span>AI DIRECTOR TELEMETRY</span>
+              <span id="dir-playstyle" class="pill">BALANCED</span>
+            </div>
+
+            <div class="directive-card" id="directive-card">
+              <div class="directive-top">
+                <strong id="dir-name">Adaptive Probe</strong>
+                <span id="dir-badge" class="dir-badge">OBSERVING</span>
+              </div>
+              <p id="dir-summary" class="dir-summary"></p>
+              <ul id="dir-reasons" class="dir-reasons"></ul>
+            </div>
+
+            <div class="telemetry-grid">
+              <div class="meter">
+                <div class="meter-head"><span>Aggression</span><strong id="m-agg">50%</strong></div>
+                <div class="meter-track"><div id="mf-agg" class="meter-fill agg" style="width:50%"></div></div>
+              </div>
+              <div class="meter">
+                <div class="meter-head"><span>Kiting Ratio</span><strong id="m-kite">20%</strong></div>
+                <div class="meter-track"><div id="mf-kite" class="meter-fill kite" style="width:20%"></div></div>
+              </div>
+              <div class="meter">
+                <div class="meter-head"><span>Ability Cadence</span><strong id="m-spam">15%</strong></div>
+                <div class="meter-track"><div id="mf-spam" class="meter-fill spam" style="width:15%"></div></div>
+              </div>
+              <div class="meter">
+                <div class="meter-head"><span>Floor Tension</span><strong id="m-tension">25%</strong></div>
+                <div class="meter-track"><div id="mf-tension" class="meter-fill tension" style="width:25%"></div></div>
+              </div>
+            </div>
+
+            <div class="squad-weights" id="squad-weights"></div>
+          </div>
+
+          <!-- Dynamic Narrator & Combat Log -->
+          <div class="panel log-panel">
+            <div class="panel-header">
+              <span>DIRECTOR NARRATION &amp; LOG</span>
+              <span id="hp-trend-badge" class="trend-badge">HP: STABLE</span>
+            </div>
+            <div id="event-log" class="event-log"></div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <!-- Optional Browser-Only BYOK LLM Modal -->
+    <div id="llm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="llm-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="llm-modal-title">Optional BYOK AI Dungeon Master</h3>
+          <button id="llm-close" class="btn-icon" aria-label="Close">✕</button>
+        </div>
+        <p class="modal-desc">
+          By default, EchoDungeon AI runs 100% locally with zero API keys. Optionally bring your own browser-only OpenAI or Gemini API key to dynamically rewrite room narration &amp; boss taunts. Keys stay strictly in browser memory and are never saved to disk.
+        </p>
+        <label class="field">
+          <span>Provider</span>
+          <select id="llm-provider">
+            <option value="openai">OpenAI (gpt-4o-mini)</option>
+            <option value="gemini">Google Gemini (gemini-2.0-flash)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>API Key (Browser Memory Only)</span>
+          <input id="llm-key" type="password" placeholder="Paste key or leave blank for local narrator" autocomplete="off" />
+        </label>
+        <div class="modal-actions">
+          <button id="llm-disable" class="btn">Use Local Narrator</button>
+          <button id="llm-save" class="btn btn-primary">Enable BYOK DM</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
